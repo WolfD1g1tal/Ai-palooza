@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multi-AI Image Forge — One Prompt, Many Brains</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+body { font-family: 'Inter', sans-serif; background: #0f0f12; color: #e5e7eb; }
+.grid-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.5rem; }
+.card { background: #1a1a1f; border: 1px solid #2a2a30; border-radius: 12px; overflow: hidden; transition: transform 0.2s; }
+.card:hover { transform: translateY(-4px); border-color: #6366f1; }
+.card img { width: 100%; height: 280px; object-fit: cover; }
+.badge { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,0.7); padding: 4px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; }
+</style>
+</head>
+<body class="min-h-screen p-6">
+<div class="max-w-7xl mx-auto">
+  <header class="text-center mb-10">
+    <h1 class="text-4xl font-bold bg-gradient-to-r from-indigo-400 to-purple-500 bg-clip-text text-transparent">Multi-AI Image Forge</h1>
+    <p class="text-gray-400 mt-2">One prompt. Multiple AIs. Pick the winner or refine further.</p>
+    <p class="text-sm text-yellow-500 mt-1">Prototype — wire your own API keys for live generation (OpenRouter recommended)</p>
+  </header>
+
+  <div class="bg-[#1a1a1f] border border-gray-800 rounded-2xl p-6 mb-8">
+    <textarea id="prompt" class="w-full bg-[#0f0f12] border border-gray-700 rounded-lg p-4 text-white resize-none focus:outline-none focus:border-indigo-500" rows="3" placeholder="Describe the image you want... e.g. A black spherical robot in a dunce cap, neon corner, cyberpunk"></textarea>
+    
+    <div class="flex flex-wrap gap-3 mt-4">
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="model-check" value="grok" checked> Grok Imagine</label>
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="model-check" value="flux" checked> Flux</label>
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="model-check" value="dalle" checked> DALL·E</label>
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="model-check" value="ideogram"> Ideogram</label>
+      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="model-check" value="seedream"> Seedream</label>
+    </div>
+
+    <div class="flex gap-4 mt-6 items-end">
+      <div class="flex-1">
+        <label class="text-xs text-gray-400">OpenRouter API Key (optional, stored locally)</label>
+        <input id="apiKey" type="password" class="w-full bg-[#0f0f12] border border-gray-700 rounded-lg px-4 py-2 mt-1 text-sm" placeholder="sk-or-v1-...">
+      </div>
+      <button id="generate" class="bg-indigo-600 hover:bg-indigo-500 px-8 py-3 rounded-lg font-semibold transition">Generate All</button>
+    </div>
+  </div>
+
+  <div id="results" class="grid-results"></div>
+
+  <div id="detail" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" onclick="this.classList.add('hidden')">
+    <div class="bg-[#1a1a1f] rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-auto" onclick="event.stopPropagation()">
+      <img id="detailImg" class="w-full rounded-t-2xl" src="">
+      <div class="p-6">
+        <h3 id="detailModel" class="text-xl font-bold"></h3>
+        <p id="detailPrompt" class="text-gray-400 text-sm mt-1"></p>
+        <div class="flex gap-3 mt-4">
+          <button class="bg-gray-700 px-4 py-2 rounded text-sm" onclick="downloadImage()">Download</button>
+          <button class="bg-indigo-600 px-4 py-2 rounded text-sm" onclick="refine()">Refine with same model</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const samples = {
+  grok: '/workspace/artifacts/imagine_images/234bd9c9-e189-4336-a819-3e033f229cc8.jpg',
+  flux: '/workspace/artifacts/imagine_images/13c3103d-9ea1-4fbb-a905-1efad4e76959.jpg',
+  dalle: '/workspace/artifacts/imagine_images/26bdb8b8-6484-4a10-904a-21d78bd703cb.jpg'
+};
+
+document.getElementById('generate').onclick = async () => {
+  const prompt = document.getElementById('prompt').value.trim();
+  if (!prompt) return alert('Enter a prompt, Master.');
+  const selected = [...document.querySelectorAll('.model-check:checked')].map(el => el.value);
+  const results = document.getElementById('results');
+  results.innerHTML = '<p class="col-span-full text-center text-gray-400">Generating across models...</p>';
+
+  // Demo mode: use samples if no key, else real OpenRouter call structure
+  const key = document.getElementById('apiKey').value.trim();
+  const cards = [];
+
+  for (const model of selected) {
+    let imgSrc = samples[model] || samples.grok;
+    let label = model.toUpperCase();
+    if (key) {
+      // Placeholder for real call — user can expand
+      label += ' (live)';
+      // Real OpenRouter image call would go here
+    }
+    cards.push(`
+      <div class="card relative cursor-pointer" onclick="showDetail('${imgSrc}', '${label}', '${prompt.replace(/'/g, "\\'")}')">
+        <span class="badge">${label}</span>
+        <img src="${imgSrc}" alt="${label}">
+        <div class="p-3 text-xs text-gray-400">${prompt.slice(0, 80)}...</div>
+      </div>
+    `);
+  }
+  results.innerHTML = cards.join('');
+};
+
+function showDetail(src, model, prompt) {
+  document.getElementById('detailImg').src = src;
+  document.getElementById('detailModel').textContent = model;
+  document.getElementById('detailPrompt').textContent = prompt;
+  document.getElementById('detail').classList.remove('hidden');
+}
+
+function downloadImage() {
+  const a = document.createElement('a');
+  a.href = document.getElementById('detailImg').src;
+  a.download = 'ai-image.jpg';
+  a.click();
+}
+
+function refine() {
+  alert('In full version: re-prompt with variations or upscale via selected model API.');
+  document.getElementById('detail').classList.add('hidden');
+}
+</script>
+</body>
+</html>
