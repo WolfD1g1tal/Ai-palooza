@@ -11,8 +11,15 @@ body { font-family: 'Inter', sans-serif; background: #0f0f12; color: #e5e7eb; }
 .grid-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.5rem; }
 .card { background: #1a1a1f; border: 1px solid #2a2a30; border-radius: 12px; overflow: hidden; transition: transform 0.2s; }
 .card:hover { transform: translateY(-4px); border-color: #6366f1; }
-.card img { width: 100%; height: 280px; object-fit: cover; }
-.badge { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,0.7); padding: 4px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; }
+.card.has-image { cursor: pointer; }
+.card img.result-img { width: 100%; height: 280px; object-fit: cover; display: block; }
+.badge { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,0.7); padding: 4px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; z-index: 1; }
+.stage { width: 100%; height: 280px; display: flex; align-items: center; justify-content: center; background: #121216; position: relative; }
+.spinner { width: 36px; height: 36px; border: 3px solid #2a2a30; border-top-color: #818cf8; border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.card-error { color: #fca5a5; font-size: 0.85rem; line-height: 1.4; padding: 1rem; text-align: center; }
+.wait-msg { color: #fbbf24; font-size: 0.85rem; text-align: center; padding: 0 1rem; }
+label.model-off { opacity: 0.5; }
 </style>
 </head>
 <body class="min-h-screen p-6">
@@ -20,40 +27,45 @@ body { font-family: 'Inter', sans-serif; background: #0f0f12; color: #e5e7eb; }
   <header class="text-center mb-10">
     <h1 class="text-4xl font-bold bg-gradient-to-r from-indigo-400 to-purple-500 bg-clip-text text-transparent">Multi-AI Image Forge</h1>
     <p class="text-gray-400 mt-2">One prompt. Multiple AIs. Pick the winner or refine further.</p>
-    <p class="text-sm text-yellow-500 mt-1">Prototype — wire your own API keys for live generation (OpenRouter recommended)</p>
+    <p id="statusNote" class="text-sm text-gray-500 mt-2 max-w-3xl mx-auto">Without a key, free models generate through Pollinations. An OpenRouter key (stored only in this browser) unlocks the rest.</p>
   </header>
 
   <div class="bg-[#1a1a1f] border border-gray-800 rounded-2xl p-6 mb-8">
     <textarea id="prompt" class="w-full bg-[#0f0f12] border border-gray-700 rounded-lg p-4 text-white resize-none focus:outline-none focus:border-indigo-500" rows="3" placeholder="Describe the image you want... e.g. A black spherical robot in a dunce cap, neon corner, cyberpunk"></textarea>
-    
-    <div class="flex flex-wrap gap-3 mt-4">
-      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="model-check" value="grok" checked> Grok Imagine</label>
-      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="model-check" value="flux" checked> Flux</label>
-      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="model-check" value="dalle" checked> DALL·E</label>
-      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="model-check" value="ideogram"> Ideogram</label>
-      <label class="flex items-center gap-2 text-sm"><input type="checkbox" class="model-check" value="seedream"> Seedream</label>
-    </div>
 
-    <div class="flex gap-4 mt-6 items-end">
-      <div class="flex-1">
-        <label class="text-xs text-gray-400">OpenRouter API Key (optional, stored locally)</label>
-        <input id="apiKey" type="password" class="w-full bg-[#0f0f12] border border-gray-700 rounded-lg px-4 py-2 mt-1 text-sm" placeholder="sk-or-v1-...">
+    <div id="modelRow" class="flex flex-wrap gap-3 mt-4"></div>
+
+    <div class="flex flex-wrap gap-4 mt-6 items-end">
+      <div class="flex-1 min-w-[16rem]">
+        <label class="text-xs text-gray-400" for="apiKey">OpenRouter API Key (optional, stored locally)</label>
+        <input id="apiKey" type="password" autocomplete="off" class="w-full bg-[#0f0f12] border border-gray-700 rounded-lg px-4 py-2 mt-1 text-sm" placeholder="sk-or-v1-...">
       </div>
-      <button id="generate" class="bg-indigo-600 hover:bg-indigo-500 px-8 py-3 rounded-lg font-semibold transition">Generate All</button>
+      <button id="forgetKey" type="button" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-lg text-sm transition">Forget key</button>
+      <button id="generate" type="button" class="bg-indigo-600 hover:bg-indigo-500 px-8 py-3 rounded-lg font-semibold transition">Generate All</button>
     </div>
   </div>
 
   <div id="results" class="grid-results"></div>
 
-  <div id="detail" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" onclick="this.classList.add('hidden')">
-    <div class="bg-[#1a1a1f] rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-auto" onclick="event.stopPropagation()">
-      <img id="detailImg" class="w-full rounded-t-2xl" src="">
+  <div id="detail" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+    <div id="detailPanel" class="bg-[#1a1a1f] rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-auto">
+      <div class="relative">
+        <img id="detailImg" class="w-full rounded-t-2xl" alt="Generated image">
+        <div id="detailSpin" class="hidden absolute inset-0 bg-black/50 flex items-center justify-center"><div class="spinner"></div></div>
+      </div>
       <div class="p-6">
         <h3 id="detailModel" class="text-xl font-bold"></h3>
-        <p id="detailPrompt" class="text-gray-400 text-sm mt-1"></p>
-        <div class="flex gap-3 mt-4">
-          <button class="bg-gray-700 px-4 py-2 rounded text-sm" onclick="downloadImage()">Download</button>
-          <button class="bg-indigo-600 px-4 py-2 rounded text-sm" onclick="refine()">Refine with same model</button>
+        <p id="detailMeta" class="text-xs text-gray-500 mt-1"></p>
+        <label class="block text-xs text-gray-400 mt-3" for="detailPrompt">Prompt</label>
+        <textarea id="detailPrompt" class="w-full bg-[#0f0f12] border border-gray-700 rounded-lg p-3 text-white text-sm resize-none focus:outline-none focus:border-indigo-500 mt-1" rows="3"></textarea>
+        <label class="flex items-center gap-2 text-sm mt-3">
+          <input type="checkbox" id="newSeed"> New seed for a variation
+        </label>
+        <p id="detailError" class="hidden text-sm text-red-400 mt-3"></p>
+        <div class="flex flex-wrap gap-3 mt-4">
+          <button id="downloadBtn" type="button" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm">Download</button>
+          <button id="refineBtn" type="button" class="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded text-sm">Refine with same model</button>
+          <button id="closeDetail" type="button" class="bg-transparent border border-gray-600 px-4 py-2 rounded text-sm">Close</button>
         </div>
       </div>
     </div>
@@ -61,60 +73,677 @@ body { font-family: 'Inter', sans-serif; background: #0f0f12; color: #e5e7eb; }
 </div>
 
 <script>
-const samples = {
-  grok: '/workspace/artifacts/imagine_images/234bd9c9-e189-4336-a819-3e033f229cc8.jpg',
-  flux: '/workspace/artifacts/imagine_images/13c3103d-9ea1-4fbb-a905-1efad4e76959.jpg',
-  dalle: '/workspace/artifacts/imagine_images/26bdb8b8-6484-4a10-904a-21d78bd703cb.jpg'
-};
+(function () {
+  const KEY_STORAGE = 'ai-palooza-openrouter-key';
+  const POLLINATIONS_BASE = 'https://image.pollinations.ai/prompt/';
+  const OR_MODELS_URL = 'https://openrouter.ai/api/v1/models?output_modalities=image';
+  const OR_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
+  const OR_IMAGES_URL = 'https://openrouter.ai/api/v1/images';
+  const WIDTH = 1024;
+  const HEIGHT = 1024;
+  const FREE_COOLDOWN_MS = 45000;
 
-document.getElementById('generate').onclick = async () => {
-  const prompt = document.getElementById('prompt').value.trim();
-  if (!prompt) return alert('Enter a prompt, Master.');
-  const selected = [...document.querySelectorAll('.model-check:checked')].map(el => el.value);
-  const results = document.getElementById('results');
-  results.innerHTML = '<p class="col-span-full text-center text-gray-400">Generating across models...</p>';
-
-  // Demo mode: use samples if no key, else real OpenRouter call structure
-  const key = document.getElementById('apiKey').value.trim();
-  const cards = [];
-
-  for (const model of selected) {
-    let imgSrc = samples[model] || samples.grok;
-    let label = model.toUpperCase();
-    if (key) {
-      // Placeholder for real call — user can expand
-      label += ' (live)';
-      // Real OpenRouter image call would go here
+  const FAMILIES = [
+    {
+      id: 'grok',
+      label: 'Grok Imagine',
+      defaultChecked: true,
+      patterns: [/^x-ai\/grok-imagine-image-2\.0$/, /grok-imagine-image/, /grok-imagine/]
+    },
+    {
+      id: 'flux',
+      label: 'Flux',
+      defaultChecked: true,
+      patterns: [/^black-forest-labs\/flux-3-image$/, /flux-3-image$/, /flux\.2-pro/, /flux\.2-flex/, /flux\.2-klein/, /flux/],
+      fallbackOrId: 'black-forest-labs/flux-3-image',
+      freePollinations: 'flux'
+    },
+    {
+      id: 'dalle',
+      label: 'GPT Image',
+      defaultChecked: true,
+      patterns: [/^openai\/gpt-image-2$/, /^openai\/gpt-image-1$/, /gpt-image/, /dall-e/],
+      fallbackOrId: 'openai/gpt-image-2',
+      relabelNote: 'DALL·E is no longer listed on OpenRouter; this uses GPT Image.'
+    },
+    {
+      id: 'ideogram',
+      label: 'Ideogram',
+      defaultChecked: false,
+      patterns: [/ideogram/]
+    },
+    {
+      id: 'seedream',
+      label: 'Seedream',
+      defaultChecked: false,
+      patterns: [/^bytedance-seed\/seedream-5-5$/, /seedream-5-5/, /seedream-5/, /seedream/],
+      fallbackOrId: 'bytedance-seed/seedream-5-5'
+    },
+    {
+      id: 'sana',
+      label: 'Sana (free)',
+      defaultChecked: true,
+      patterns: [],
+      freePollinations: 'sana',
+      freeOnly: true
     }
-    cards.push(`
-      <div class="card relative cursor-pointer" onclick="showDetail('${imgSrc}', '${label}', '${prompt.replace(/'/g, "\\'")}')">
-        <span class="badge">${label}</span>
-        <img src="${imgSrc}" alt="${label}">
-        <div class="p-3 text-xs text-gray-400">${prompt.slice(0, 80)}...</div>
-      </div>
-    `);
+  ];
+
+  const state = {
+    families: FAMILIES.map((f) => ({
+      ...f,
+      orId: f.freeOnly ? null : (f.fallbackOrId || null),
+      orName: null,
+      outputModalities: ['image'],
+      available: !!(f.freePollinations || f.fallbackOrId)
+    })),
+    results: new Map(),
+    activeDetail: null,
+    freeReadyAt: 0,
+    freeChain: Promise.resolve()
+  };
+
+  const els = {
+    prompt: document.getElementById('prompt'),
+    modelRow: document.getElementById('modelRow'),
+    apiKey: document.getElementById('apiKey'),
+    forgetKey: document.getElementById('forgetKey'),
+    generate: document.getElementById('generate'),
+    results: document.getElementById('results'),
+    statusNote: document.getElementById('statusNote'),
+    detail: document.getElementById('detail'),
+    detailPanel: document.getElementById('detailPanel'),
+    detailImg: document.getElementById('detailImg'),
+    detailSpin: document.getElementById('detailSpin'),
+    detailModel: document.getElementById('detailModel'),
+    detailMeta: document.getElementById('detailMeta'),
+    detailPrompt: document.getElementById('detailPrompt'),
+    detailError: document.getElementById('detailError'),
+    newSeed: document.getElementById('newSeed'),
+    downloadBtn: document.getElementById('downloadBtn'),
+    refineBtn: document.getElementById('refineBtn'),
+    closeDetail: document.getElementById('closeDetail')
+  };
+
+  function randomSeed() {
+    if (typeof window.__AI_PALOOZA_SEED === 'number' && isFinite(window.__AI_PALOOZA_SEED)) {
+      return Math.floor(window.__AI_PALOOZA_SEED);
+    }
+    return Math.floor(Math.random() * 2147483646) + 1;
   }
-  results.innerHTML = cards.join('');
-};
 
-function showDetail(src, model, prompt) {
-  document.getElementById('detailImg').src = src;
-  document.getElementById('detailModel').textContent = model;
-  document.getElementById('detailPrompt').textContent = prompt;
-  document.getElementById('detail').classList.remove('hidden');
-}
+  function getKey() {
+    return (els.apiKey.value || '').trim();
+  }
 
-function downloadImage() {
-  const a = document.createElement('a');
-  a.href = document.getElementById('detailImg').src;
-  a.download = 'ai-image.jpg';
-  a.click();
-}
+  function savedKey() {
+    try { return localStorage.getItem(KEY_STORAGE) || ''; } catch { return ''; }
+  }
 
-function refine() {
-  alert('In full version: re-prompt with variations or upscale via selected model API.');
-  document.getElementById('detail').classList.add('hidden');
-}
+  function saveKey(value) {
+    try {
+      if (value) localStorage.setItem(KEY_STORAGE, value);
+      else localStorage.removeItem(KEY_STORAGE);
+    } catch { /* ignore quota / privacy mode */ }
+  }
+
+  function familyById(id) {
+    return state.families.find((f) => f.id === id);
+  }
+
+  function pollinationsUrl(prompt, model, seed) {
+    const params = new URLSearchParams({
+      model: model || 'sana',
+      width: String(WIDTH),
+      height: String(HEIGHT),
+      seed: String(seed),
+      nologo: 'true'
+    });
+    return POLLINATIONS_BASE + encodeURIComponent(prompt) + '?' + params.toString();
+  }
+
+  function openRouterHeaders(key) {
+    return {
+      Authorization: 'Bearer ' + key,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': location.origin,
+      'X-Title': 'Multi-AI Image Forge'
+    };
+  }
+
+  function parseOpenRouterError(status, body) {
+    const raw = body && (body.error && (body.error.message || body.error.metadata && body.error.metadata.raw) || body.message);
+    const msg = typeof raw === 'string' && raw.trim() ? raw.trim() : '';
+    if (status === 401 || status === 403) return 'Bad OpenRouter key' + (msg ? ': ' + msg : '.');
+    if (status === 402) return 'OpenRouter billing or quota issue' + (msg ? ': ' + msg : '.');
+    if (status === 429) return 'OpenRouter rate limit' + (msg ? ': ' + msg : '.');
+    if (status === 404) return 'Model unavailable' + (msg ? ': ' + msg : '.');
+    return msg || ('OpenRouter error (' + status + ').');
+  }
+
+  function extractChatImage(data) {
+    const msg = data && data.choices && data.choices[0] && data.choices[0].message;
+    if (!msg) return null;
+    const images = msg.images || [];
+    for (const img of images) {
+      const url = img && (img.image_url && (img.image_url.url || img.image_url) || img.url);
+      if (typeof url === 'string' && url) return url;
+    }
+    const content = msg.content;
+    if (Array.isArray(content)) {
+      for (const part of content) {
+        const url = part && (part.image_url && (part.image_url.url || part.image_url) || part.type === 'image_url' && part.url);
+        if (typeof url === 'string' && url) return url;
+      }
+    }
+    return null;
+  }
+
+  function extractImagesApiImage(data) {
+    const item = data && data.data && data.data[0];
+    if (!item) return null;
+    if (item.url) return item.url;
+    if (item.b64_json) {
+      const mime = item.media_type || 'image/png';
+      return 'data:' + mime + ';base64,' + item.b64_json;
+    }
+    return null;
+  }
+
+  async function readJsonSafe(res) {
+    const text = await res.text();
+    if (!text) return {};
+    try { return JSON.parse(text); } catch { return { message: text.slice(0, 240) }; }
+  }
+
+  function pickModelId(models, patterns) {
+    for (const re of patterns) {
+      const hit = models.find((m) => re.test(m.id) && !m.id.endsWith(':free') && !/preview/i.test(m.id));
+      if (hit) return hit;
+    }
+    for (const re of patterns) {
+      const hit = models.find((m) => re.test(m.id));
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  function outputModalitiesOf(model) {
+    const arch = (model && model.architecture) || {};
+    const raw = arch.output_modalities || model.output_modalities || [];
+    if (!Array.isArray(raw)) return [];
+    return raw.map((x) => (typeof x === 'string' ? x : x && x.type)).filter(Boolean);
+  }
+
+  function usesChat(family) {
+    const mods = family.outputModalities || [];
+    return mods.includes('text') && mods.includes('image');
+  }
+
+  function renderModelRow() {
+    els.modelRow.replaceChildren();
+    for (const fam of state.families) {
+      const label = document.createElement('label');
+      label.className = 'flex items-center gap-2 text-sm' + (fam.available ? '' : ' model-off');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.className = 'model-check';
+      input.value = fam.id;
+      input.checked = !!(fam.defaultChecked && fam.available);
+      input.disabled = !fam.available;
+      const span = document.createElement('span');
+      let text = fam.label;
+      if (fam.freePollinations && !fam.freeOnly) text += ' (free or key)';
+      if (!fam.available) text += ' (unavailable)';
+      span.textContent = text;
+      label.title = fam.orId ? (fam.label + ' → ' + fam.orId) : (fam.freePollinations ? 'Free via Pollinations · ' + fam.freePollinations : 'Not currently listed');
+      label.append(input, span);
+      els.modelRow.appendChild(label);
+    }
+  }
+
+  function updateStatusNote() {
+    const mapped = state.families
+      .filter((f) => f.orId)
+      .map((f) => f.label + ' → ' + f.orId);
+    const missing = state.families.filter((f) => !f.freeOnly && !f.orId && !f.available);
+    const bits = [
+      'Without a key, Flux and Sana generate through Pollinations (anonymous access is currently served as Sana, about one new image every 45 seconds).',
+      'Paste your own OpenRouter key to run the real models. The key stays in this browser only.'
+    ];
+    if (mapped.length) bits.push('OpenRouter mapping: ' + mapped.join('; ') + '.');
+    if (missing.length) bits.push(missing.map((f) => f.label).join(' and ') + (missing.length > 1 ? ' are' : ' is') + ' not on OpenRouter today.');
+    const relabel = state.families.filter((f) => f.relabelNote);
+    for (const f of relabel) bits.push(f.relabelNote);
+    els.statusNote.textContent = bits.join(' ');
+  }
+
+  async function loadOpenRouterCatalog() {
+    try {
+      const res = await fetch(OR_MODELS_URL);
+      if (!res.ok) throw new Error('catalog ' + res.status);
+      const body = await res.json();
+      const models = Array.isArray(body.data) ? body.data : [];
+      for (const fam of state.families) {
+        if (fam.freeOnly) {
+          fam.available = true;
+          continue;
+        }
+        const hit = pickModelId(models, fam.patterns);
+        if (hit) {
+          fam.orId = hit.id;
+          fam.orName = hit.name || hit.id;
+          fam.outputModalities = outputModalitiesOf(hit);
+          fam.available = true;
+        } else if (fam.fallbackOrId) {
+          fam.orId = fam.fallbackOrId;
+          fam.available = true;
+        } else {
+          fam.orId = null;
+          fam.available = !!fam.freePollinations;
+        }
+      }
+    } catch (err) {
+      for (const fam of state.families) {
+        if (fam.freeOnly || fam.fallbackOrId || fam.freePollinations) fam.available = true;
+      }
+    }
+    renderModelRow();
+    updateStatusNote();
+  }
+
+  function selectedFamilies() {
+    return [...document.querySelectorAll('.model-check:checked')].map((el) => familyById(el.value)).filter(Boolean);
+  }
+
+  function setCardStage(record, kind, text) {
+    record.stage.replaceChildren();
+    record.card.classList.remove('has-image');
+    record.img = null;
+    if (kind === 'spin') {
+      const wrap = document.createElement('div');
+      wrap.className = 'flex flex-col items-center gap-3';
+      const spin = document.createElement('div');
+      spin.className = 'spinner';
+      wrap.appendChild(spin);
+      if (text) {
+        const p = document.createElement('p');
+        p.className = 'wait-msg';
+        p.textContent = text;
+        wrap.appendChild(p);
+      }
+      record.stage.appendChild(wrap);
+      return;
+    }
+    if (kind === 'error') {
+      const p = document.createElement('p');
+      p.className = 'card-error';
+      p.textContent = text || 'Generation failed.';
+      record.stage.appendChild(p);
+    }
+  }
+
+  function setCardImage(record, src) {
+    record.stage.replaceChildren();
+    const img = document.createElement('img');
+    img.className = 'result-img';
+    img.alt = record.family.label;
+    img.src = src;
+    record.stage.appendChild(img);
+    record.img = img;
+    record.card.classList.add('has-image');
+  }
+
+  function setCaption(record, prompt) {
+    const snippet = prompt.length > 80 ? prompt.slice(0, 80) + '…' : prompt;
+    record.caption.textContent = snippet;
+  }
+
+  function updateBadge(record) {
+    let text = record.family.label;
+    if (record.source === 'pollinations' && record.modelUsed) {
+      text += ' · ' + record.modelUsed;
+    }
+    record.badge.textContent = text;
+  }
+
+  function createCard(family, prompt) {
+    const id = family.id + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    const card = document.createElement('div');
+    card.className = 'card relative';
+    card.dataset.id = id;
+    const badge = document.createElement('span');
+    badge.className = 'badge';
+    badge.textContent = family.label;
+    const stage = document.createElement('div');
+    stage.className = 'stage';
+    const caption = document.createElement('div');
+    caption.className = 'p-3 text-xs text-gray-400';
+    caption.textContent = prompt.length > 80 ? prompt.slice(0, 80) + '…' : prompt;
+    card.append(badge, stage, caption);
+    const record = {
+      id, family, prompt, seed: randomSeed(),
+      card, badge, stage, caption,
+      imageSrc: null, remoteUrl: null, modelUsed: null, source: null, img: null, error: null
+    };
+    card.addEventListener('click', () => {
+      if (record.imageSrc) openDetail(record);
+    });
+    state.results.set(id, record);
+    setCardStage(record, 'spin');
+    return record;
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function enqueueFree(task) {
+    const run = state.freeChain.then(task, task);
+    state.freeChain = run.then(() => {}, () => {});
+    return run;
+  }
+
+  async function generatePollinations(record, prompt, seed, onWait) {
+    return enqueueFree(async () => {
+      const model = record.family.freePollinations || 'sana';
+      const url = pollinationsUrl(prompt, model, seed);
+      const attempt = async () => {
+        const wait = state.freeReadyAt - Date.now();
+        if (wait > 0) {
+          const seconds = Math.ceil(wait / 1000);
+          if (onWait) onWait('Waiting ' + seconds + 's for the free-tier rate limit…');
+          await sleep(wait);
+        }
+        const res = await fetch(url);
+        if (res.status === 402 || res.status === 429) {
+          const retry = Number(res.headers.get('Retry-After')) || 45;
+          state.freeReadyAt = Date.now() + retry * 1000;
+          if (onWait) onWait('Waiting ' + retry + 's for the free-tier rate limit…');
+          await sleep(retry * 1000);
+          const retryRes = await fetch(url);
+          return retryRes;
+        }
+        return res;
+      };
+      const res = await attempt();
+      if (!res.ok) {
+        let detail = 'Pollinations error (' + res.status + ').';
+        if (res.status === 402 || res.status === 429) detail = 'Free-tier rate limit reached. Wait a moment and try again, or add an OpenRouter key.';
+        else {
+          const body = await readJsonSafe(res);
+          if (body && body.error && body.error.message) detail = body.error.message;
+        }
+        throw new Error(detail);
+      }
+      const ctype = (res.headers.get('content-type') || '').toLowerCase();
+      if (!ctype.startsWith('image/')) {
+        const body = await readJsonSafe(res);
+        throw new Error((body.error && body.error.message) || 'Pollinations did not return an image.');
+      }
+      const cache = (res.headers.get('x-cache') || '').toUpperCase();
+      if (cache !== 'HIT') state.freeReadyAt = Date.now() + FREE_COOLDOWN_MS;
+      const modelUsed = res.headers.get('x-model-used') || model;
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      return { src: blobUrl, remoteUrl: url, modelUsed, source: 'pollinations' };
+    });
+  }
+
+  async function openRouterChat(key, model, prompt) {
+    const res = await fetch(OR_CHAT_URL, {
+      method: 'POST',
+      headers: openRouterHeaders(key),
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: prompt }],
+        modalities: ['image', 'text']
+      })
+    });
+    const body = await readJsonSafe(res);
+    if (!res.ok) {
+      const err = new Error(parseOpenRouterError(res.status, body));
+      err.status = res.status;
+      err.body = body;
+      throw err;
+    }
+    const src = extractChatImage(body);
+    if (!src) {
+      const err = new Error('The model returned no image. It may be image-only and need the Images API.');
+      err.fallbackToImages = true;
+      throw err;
+    }
+    return { src, remoteUrl: src.startsWith('data:') ? null : src, source: 'openrouter-chat' };
+  }
+
+  async function openRouterImages(key, model, prompt, seed) {
+    const payload = { model, prompt, response_format: 'url', seed };
+    const res = await fetch(OR_IMAGES_URL, {
+      method: 'POST',
+      headers: openRouterHeaders(key),
+      body: JSON.stringify(payload)
+    });
+    const body = await readJsonSafe(res);
+    if (!res.ok) {
+      const err = new Error(parseOpenRouterError(res.status, body));
+      err.status = res.status;
+      err.body = body;
+      throw err;
+    }
+    const src = extractImagesApiImage(body);
+    if (!src) throw new Error('OpenRouter returned no image data.');
+    return { src, remoteUrl: src.startsWith('data:') ? null : src, source: 'openrouter-images' };
+  }
+
+  function shouldFallbackToImages(err) {
+    const msg = ((err && err.message) || '').toLowerCase();
+    return err.fallbackToImages || /chat completions|image-only|does not support chat|not support chat|\/api\/v1\/images/.test(msg);
+  }
+
+  function shouldFallbackToChat(err) {
+    const msg = ((err && err.message) || '').toLowerCase();
+    return /chat\/completions|modalities|not a valid image|use the chat/.test(msg);
+  }
+
+  async function generateOpenRouter(family, prompt, seed, key) {
+    const model = family.orId;
+    if (!model) throw new Error(family.label + ' is not available on OpenRouter right now.');
+    if (usesChat(family)) {
+      try {
+        return await openRouterChat(key, model, prompt);
+      } catch (err) {
+        if (shouldFallbackToImages(err)) return await openRouterImages(key, model, prompt, seed);
+        throw err;
+      }
+    }
+    try {
+      return await openRouterImages(key, model, prompt, seed);
+    } catch (err) {
+      if (shouldFallbackToChat(err)) return await openRouterChat(key, model, prompt);
+      throw err;
+    }
+  }
+
+  async function runRecord(record, prompt, seed, options) {
+    const key = getKey();
+    const onWait = (text) => {
+      setCardStage(record, 'spin', text);
+      if (options && options.onWait) options.onWait(text);
+    };
+    setCardStage(record, 'spin', options && options.waitText);
+    record.prompt = prompt;
+    record.seed = seed;
+    record.error = null;
+    setCaption(record, prompt);
+    try {
+      let result;
+      if (key && record.family.orId) {
+        result = await generateOpenRouter(record.family, prompt, seed, key);
+      } else if (record.family.freePollinations && !key) {
+        result = await generatePollinations(record, prompt, seed, onWait);
+      } else if (!key && record.family.orId) {
+        throw new Error(record.family.label + ' needs an OpenRouter API key.');
+      } else if (key && !record.family.orId && record.family.freePollinations) {
+        result = await generatePollinations(record, prompt, seed, onWait);
+      } else {
+        throw new Error(record.family.label + ' is not available right now.');
+      }
+      if (record.imageSrc && record.imageSrc.startsWith('blob:')) {
+        try { URL.revokeObjectURL(record.imageSrc); } catch { /* ignore */ }
+      }
+      record.imageSrc = result.src;
+      record.remoteUrl = result.remoteUrl || null;
+      record.modelUsed = result.modelUsed || record.family.orId || record.family.freePollinations;
+      record.source = result.source;
+      updateBadge(record);
+      setCardImage(record, result.src);
+      return record;
+    } catch (err) {
+      record.error = (err && err.message) || 'Generation failed.';
+      setCardStage(record, 'error', record.error);
+      throw err;
+    }
+  }
+
+  async function generateAll() {
+    const prompt = els.prompt.value.trim();
+    if (!prompt) {
+      els.prompt.focus();
+      return;
+    }
+    const selected = selectedFamilies();
+    if (!selected.length) return;
+    els.results.replaceChildren();
+    state.results.clear();
+    const records = selected.map((family) => {
+      const rec = createCard(family, prompt);
+      els.results.appendChild(rec.card);
+      return rec;
+    });
+    await Promise.all(records.map((rec) => runRecord(rec, prompt, rec.seed).catch(() => {})));
+  }
+
+  function openDetail(record) {
+    state.activeDetail = record;
+    els.detailImg.src = record.imageSrc || '';
+    els.detailModel.textContent = record.family.label;
+    const bits = [];
+    if (record.modelUsed) bits.push(record.modelUsed);
+    if (record.source) bits.push(record.source);
+    bits.push('seed ' + record.seed);
+    els.detailMeta.textContent = bits.join(' · ');
+    els.detailPrompt.value = record.prompt;
+    els.newSeed.checked = false;
+    els.detailError.classList.add('hidden');
+    els.detailError.textContent = '';
+    els.detailSpin.classList.add('hidden');
+    els.detail.classList.remove('hidden');
+  }
+
+  function closeDetail() {
+    els.detail.classList.add('hidden');
+    state.activeDetail = null;
+  }
+
+  function extensionFor(src) {
+    if (!src) return 'png';
+    if (src.startsWith('data:image/jpeg')) return 'jpg';
+    if (src.startsWith('data:image/webp')) return 'webp';
+    if (src.startsWith('data:image/png')) return 'png';
+    if (/\.jpe?g(\?|$)/i.test(src)) return 'jpg';
+    if (/\.webp(\?|$)/i.test(src)) return 'webp';
+    return 'png';
+  }
+
+  async function downloadImage() {
+    const record = state.activeDetail;
+    if (!record || !record.imageSrc) return;
+    const name = 'ai-palooza-' + (record.family.id || 'image') + '-' + record.seed + '.' + extensionFor(record.imageSrc);
+    const src = record.imageSrc;
+    const trigger = (href) => {
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    };
+    try {
+      if (src.startsWith('blob:') || src.startsWith('data:')) {
+        trigger(src);
+        return;
+      }
+      const res = await fetch(src);
+      if (!res.ok) throw new Error('fetch failed');
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      trigger(blobUrl);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+    } catch {
+      const fallback = record.remoteUrl || src;
+      window.open(fallback, '_blank', 'noopener');
+    }
+  }
+
+  async function refineCurrent() {
+    const record = state.activeDetail;
+    if (!record) return;
+    const prompt = els.detailPrompt.value.trim();
+    if (!prompt) {
+      els.detailError.textContent = 'Enter a prompt to refine.';
+      els.detailError.classList.remove('hidden');
+      return;
+    }
+    const seed = els.newSeed.checked ? randomSeed() : record.seed;
+    els.detailError.classList.add('hidden');
+    els.detailSpin.classList.remove('hidden');
+    try {
+      await runRecord(record, prompt, seed, {
+        onWait: (text) => {
+          els.detailError.textContent = text;
+          els.detailError.classList.remove('hidden');
+        }
+      });
+      els.detailImg.src = record.imageSrc;
+      els.detailPrompt.value = record.prompt;
+      const bits = [];
+      if (record.modelUsed) bits.push(record.modelUsed);
+      if (record.source) bits.push(record.source);
+      bits.push('seed ' + record.seed);
+      els.detailMeta.textContent = bits.join(' · ');
+      els.detailError.classList.add('hidden');
+    } catch (err) {
+      els.detailError.textContent = (err && err.message) || 'Refine failed.';
+      els.detailError.classList.remove('hidden');
+    } finally {
+      els.detailSpin.classList.add('hidden');
+    }
+  }
+
+  els.apiKey.value = savedKey();
+  els.apiKey.addEventListener('change', () => saveKey(getKey()));
+  els.apiKey.addEventListener('blur', () => saveKey(getKey()));
+  els.forgetKey.addEventListener('click', () => {
+    els.apiKey.value = '';
+    saveKey('');
+    els.apiKey.focus();
+  });
+  els.generate.addEventListener('click', () => generateAll());
+  els.downloadBtn.addEventListener('click', () => downloadImage());
+  els.refineBtn.addEventListener('click', () => refineCurrent());
+  els.closeDetail.addEventListener('click', () => closeDetail());
+  els.detail.addEventListener('click', (event) => {
+    if (event.target === els.detail) closeDetail();
+  });
+  els.detailPanel.addEventListener('click', (event) => event.stopPropagation());
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !els.detail.classList.contains('hidden')) closeDetail();
+  });
+
+  renderModelRow();
+  updateStatusNote();
+  loadOpenRouterCatalog();
+})();
 </script>
 </body>
 </html>
